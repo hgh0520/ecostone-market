@@ -36,6 +36,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--series); }
 :focus-visible { outline: 2px solid var(--series); outline-offset: 1px; }
 section.card { margin-bottom: 12px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 #rank { margin: 8px -8px 0; }
 #rank button { display: grid; grid-template-columns: 24px minmax(0, 5fr) minmax(0, 4fr) 72px; align-items: center; gap: 2px 12px; width: 100%; height: auto; min-height: 36px; padding: 5px 8px; border: 0; background: none; font-size: 15px; text-align: left; cursor: pointer; }
 #rank button:hover, #rank button[aria-pressed=true] { background: var(--page); }
@@ -90,8 +91,14 @@ th button:focus-visible { outline: 2px solid var(--series); outline-offset: -2px
 </form>
 
 <section class="card">
-  <h2>많이 팔린 각성 능력</h2>
-  <span class="muted">설정한 기간과 조건 기준 · 누르면 그 능력의 거래만 표시합니다</span>
+  <div class="title">
+    <h2>많이 팔린 각성 능력</h2>
+    <select name="rdays" form="filters" aria-label="순위 기간">
+      <option value="1">최근 1일</option><option value="7">최근 7일</option><option value="30" selected>최근 30일</option>
+      <option value="90">최근 90일</option><option value="365">최근 1년</option><option value="0">전체 기간</option>
+    </select>
+  </div>
+  <span class="muted">누르면 아래에 그 능력의 거래만 표시합니다 (아래 기간은 맨 위 설정을 따릅니다)</span>
   <div id="rank"></div>
   <button id="rank-more" type="button">더 보기</button>
 </section>
@@ -116,7 +123,7 @@ th button:focus-visible { outline: 2px solid var(--series); outline-offset: -2px
 <script>
 // 행: [시각(초), 타입, 가격, 등급, 고유 능력, 각성 능력, 각성 레벨, 남은 전용 해제]
 const TIME = 0, TYPE = 1, PRICE = 2, GRADE = 3, STAT = 4, AWAKE = 5, LEVEL = 6, BOUND = 7;
-const DAY = 86400, KST = 9 * 3600, PAGE = 100, RANK = 10, RANK_ALL = 50;
+const DAY = 86400, KST = 9 * 3600, PAGE = 100, RANK = 5, RANK_ALL = 10;
 const $ = id => document.getElementById(id);
 const form = $("filters");
 let data, filtered = [], shown = PAGE, ranking = [], rankOpen = false, sort = { col: TIME, dir: -1 };
@@ -158,20 +165,20 @@ function el(tag, text, cls) {
 
 function apply() {
   const f = Object.fromEntries(new FormData(form));
-  const params = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "days" && v === "30")));
+  const params = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k.endsWith("days") && v === "30")));
   history.replaceState(null, "", params.size ? "?" + params : location.pathname);
 
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   const match = data.awakes.map(a => (a || f.plain) && words.every(w => a.toLowerCase().includes(w)));
-  const since = +f.days ? data.updated - f.days * DAY : 0;
-  const matched = data.rows.filter(r => r[TIME] >= since && match[r[AWAKE]] &&
+  const since = days => +days ? data.updated - days * DAY : 0;
+  const matched = data.rows.filter(r => match[r[AWAKE]] &&
     (!f.type || data.types[r[TYPE]] === f.type) && r[LEVEL] >= +f.level && r[STAT] >= +f.stat);
 
   // 순위는 선택한 능력과 무관하게 계산해야 다른 능력으로 바로 바꿀 수 있다.
   const counts = new Map();
-  for (const r of matched) if (data.awakes[r[AWAKE]]) counts.set(r[AWAKE], (counts.get(r[AWAKE]) || 0) + 1);
+  for (const r of matched) if (r[TIME] >= since(f.rdays) && data.awakes[r[AWAKE]]) counts.set(r[AWAKE], (counts.get(r[AWAKE]) || 0) + 1);
   ranking = [...counts].sort((a, b) => b[1] - a[1]);
-  filtered = f.opt ? matched.filter(r => data.awakes[r[AWAKE]] === f.opt) : matched;
+  filtered = matched.filter(r => r[TIME] >= since(f.days) && (!f.opt || data.awakes[r[AWAKE]] === f.opt));
   $("picked").hidden = !f.opt;
   $("picked").textContent = `${f.opt} ✕`;
   $("picked").ariaLabel = `${f.opt} 선택 해제`;
@@ -340,6 +347,7 @@ async function start() {
   }
   let timer;
   form.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(apply, 150); });
+  form.elements.rdays.addEventListener("input", apply); // form 바깥에 있어 이벤트가 form까지 올라오지 않는다
   form.addEventListener("submit", e => e.preventDefault());
   $("rank-more").onclick = () => { rankOpen = !rankOpen; drawRank(); };
   $("picked").onclick = () => pick(form.elements.opt.value);
