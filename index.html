@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>에코스톤 시세</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.12); --series: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.14); --series: #338ced;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 16px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0; }
+.muted { color: var(--ink-2); font-size: 13px; }
+a { color: inherit; }
+form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+label { display: grid; gap: 2px; font-size: 13px; color: var(--ink-2); }
+label.search { flex: 1 1 260px; }
+label.check { display: flex; align-items: center; gap: 6px; align-self: end; height: 40px; color: var(--ink); }
+input, select, button { font: inherit; font-size: 16px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; height: 40px; padding: 0 10px; }
+label.search input { width: 100%; }
+input[type=number] { width: 84px; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--series); }
+:focus-visible { outline: 2px solid var(--series); outline-offset: 1px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.tiles b { display: block; font-size: 22px; font-weight: 600; }
+#chart { position: relative; margin-top: 8px; }
+#chart svg { display: block; width: 100%; height: 260px; touch-action: pan-y; }
+#chart text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+#tip { position: absolute; top: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+#tip b { display: block; font-size: 15px; }
+.scroll { overflow-x: auto; margin-top: 12px; padding: 0; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 8px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+td.awake { white-space: normal; min-width: 200px; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+th { font-size: 13px; padding: 0; }
+th button { all: unset; box-sizing: border-box; width: 100%; padding: 10px 12px; cursor: pointer; color: var(--ink-2); font-weight: 600; }
+th button:focus-visible { outline: 2px solid var(--series); outline-offset: -2px; }
+#more { display: block; margin: 16px auto 0; cursor: pointer; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>에코스톤 시세</h1>
+  <span class="muted"><span id="updated">불러오는 중…</span> · <a href="ecostone.csv" download>전체 데이터(CSV)</a></span>
+</header>
+
+<form id="filters">
+  <label class="search">각성 능력
+    <input name="q" type="search" list="awakes" placeholder="예: 매그넘 샷 대미지" autocomplete="off">
+  </label>
+  <datalist id="awakes"></datalist>
+  <label>기간
+    <select name="days">
+      <option value="1">1일</option><option value="7">7일</option><option value="30" selected>30일</option>
+      <option value="90">90일</option><option value="365">1년</option><option value="0">전체</option>
+    </select>
+  </label>
+  <label>타입 <select name="type"><option value="">전체</option></select></label>
+  <label>각성 레벨 이상 <input name="level" type="number" min="1" max="20" inputmode="numeric"></label>
+  <label>고유 능력 이상 <input name="stat" type="number" min="1" max="200" inputmode="numeric"></label>
+  <label class="check"><input name="plain" type="checkbox" value="1"> 각성 없는 것 포함</label>
+</form>
+
+<div class="tiles">
+  <div class="card"><span class="muted">거래 수</span><b id="s-count">–</b></div>
+  <div class="card"><span class="muted">중앙값</span><b id="s-median">–</b></div>
+  <div class="card"><span class="muted">평균</span><b id="s-mean">–</b></div>
+  <div class="card"><span class="muted">최저</span><b id="s-min">–</b></div>
+  <div class="card"><span class="muted">최고</span><b id="s-max">–</b></div>
+</div>
+
+<section class="card">
+  <h2 id="chart-title">가격 추이</h2>
+  <span class="muted">선: 중앙값 · 옅은 영역: 가운데 50% 거래의 가격대</span>
+  <div id="chart"></div>
+</section>
+
+<div class="card scroll">
+  <table>
+    <thead><tr id="head"></tr></thead>
+    <tbody id="body"></tbody>
+  </table>
+</div>
+<button id="more" type="button" hidden>더 보기</button>
+<p class="muted">데이터 출처: NEXON Open API. 2026-12-22 이전 기록은 가격이 만 단위로 잘려 있고, 각성 없는 거래가 빠져 있습니다.</p>
+</main>
+
+<script>
+// 행: [시각(초), 타입, 가격, 등급, 고유 능력, 각성 능력, 각성 레벨, 남은 전용 해제]
+const TIME = 0, TYPE = 1, PRICE = 2, GRADE = 3, STAT = 4, AWAKE = 5, LEVEL = 6, BOUND = 7;
+const DAY = 86400, KST = 9 * 3600, PAGE = 100;
+const $ = id => document.getElementById(id);
+const form = $("filters");
+let data, filtered = [], shown = PAGE, sort = { col: TIME, dir: -1 };
+
+const pad = n => String(n).padStart(2, "0");
+function kst(sec, withTime) {
+  const d = new Date((sec + KST) * 1000);
+  const day = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  return withTime ? `${day} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` : day;
+}
+function money(v) {
+  v = Math.round(v);
+  if (v < 1e4) return v.toLocaleString();
+  const eok = Math.floor(v / 1e8), man = Math.floor(v % 1e8 / 1e4);
+  return [eok && `${eok}억`, man && `${man.toLocaleString()}만`].filter(Boolean).join(" ");
+}
+const quantile = (s, q) => {
+  const i = (s.length - 1) * q, lo = Math.floor(i);
+  return s[lo] + ((s[lo + 1] ?? s[lo]) - s[lo]) * (i - lo);
+};
+const awakeText = r => r[LEVEL] ? `${data.awakes[r[AWAKE]]} ${r[LEVEL]} 레벨` : data.awakes[r[AWAKE]];
+
+const COLUMNS = [
+  { name: "판매 시각", col: TIME, text: r => kst(r[TIME], true) },
+  { name: "가격", col: PRICE, text: r => money(r[PRICE]), cls: "num" },
+  { name: "각성 능력", col: AWAKE, text: awakeText, cls: "awake", key: awakeText },
+  { name: "타입", col: TYPE, text: r => data.types[r[TYPE]].replace(" 에코스톤", ""), key: r => data.types[r[TYPE]] },
+  { name: "등급", col: GRADE, text: r => r[GRADE] || "", cls: "num" },
+  { name: "고유 능력", col: STAT, text: r => r[STAT] || "", cls: "num" },
+  { name: "전용 해제", col: BOUND, text: r => r[BOUND] < 0 ? "" : r[BOUND], cls: "num" },
+];
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function apply() {
+  const f = Object.fromEntries(new FormData(form));
+  const params = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "days" && v === "30")));
+  history.replaceState(null, "", params.size ? "?" + params : location.pathname);
+
+  const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const match = data.awakes.map(a => (a || f.plain) && words.every(w => a.toLowerCase().includes(w)));
+  const since = +f.days ? data.updated - f.days * DAY : 0;
+  filtered = data.rows.filter(r => r[TIME] >= since && match[r[AWAKE]] &&
+    (!f.type || data.types[r[TYPE]] === f.type) && r[LEVEL] >= +f.level && r[STAT] >= +f.stat);
+
+  const prices = filtered.map(r => r[PRICE]).sort((a, b) => a - b), n = prices.length;
+  $("s-count").textContent = n.toLocaleString();
+  $("s-median").textContent = n ? money(quantile(prices, .5)) : "–";
+  $("s-mean").textContent = n ? money(prices.reduce((a, b) => a + b, 0) / n) : "–";
+  $("s-min").textContent = n ? money(prices[0]) : "–";
+  $("s-max").textContent = n ? money(prices[n - 1]) : "–";
+  drawChart();
+  shown = PAGE;
+  drawTable();
+}
+
+function drawTable() {
+  const c = COLUMNS.find(c => c.col === sort.col), key = c.key || (r => r[c.col]);
+  const keyed = filtered.map(r => [key(r), r]);
+  keyed.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) * sort.dir || b[1][TIME] - a[1][TIME]);
+  $("body").replaceChildren(...keyed.slice(0, shown).map(([, r]) => {
+    const tr = el("tr");
+    tr.append(...COLUMNS.map(c => el("td", c.text(r), c.cls)));
+    return tr;
+  }));
+  if (!filtered.length) {
+    const td = el("td", "조건에 맞는 거래가 없습니다.");
+    td.colSpan = COLUMNS.length;
+    $("body").append(el("tr"));
+    $("body").lastChild.append(td);
+  }
+  $("more").hidden = shown >= filtered.length;
+  $("head").replaceChildren(...COLUMNS.map(c => {
+    const active = c.col === sort.col, th = el("th", undefined, c.cls);
+    if (active) th.ariaSort = sort.dir > 0 ? "ascending" : "descending";
+    const b = el("button", c.name + (active ? (sort.dir > 0 ? " ▲" : " ▼") : ""));
+    b.onclick = () => {
+      sort = { col: c.col, dir: active ? -sort.dir : c.key ? 1 : -1 };
+      drawTable();
+      $("head").children[COLUMNS.indexOf(c)].firstChild.focus();
+    };
+    th.append(b);
+    return th;
+  }));
+}
+
+function svg(tag, attrs, parent, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  parent?.append(e);
+  return e;
+}
+
+function drawChart() {
+  const box = $("chart");
+  if (!filtered.length) { box.replaceChildren(el("p", "표시할 거래가 없습니다.", "muted")); return; }
+  let first = Infinity, last = 0;
+  for (const r of filtered) { first = Math.min(first, r[TIME]); last = Math.max(last, r[TIME]); }
+  const span = last - first;
+  const [step, unit] = span <= 2 * DAY ? [3600, "시간별"] : span <= 120 * DAY ? [DAY, "일별"] : [7 * DAY, "주별"];
+  $("chart-title").textContent = `가격 추이 (${unit})`;
+  const groups = new Map();
+  for (const r of filtered) {
+    const t = Math.floor((r[TIME] + KST) / step) * step - KST;
+    if (!groups.has(t)) groups.set(t, []);
+    groups.get(t).push(r[PRICE]);
+  }
+  const pts = [...groups].sort((a, b) => a[0] - b[0]).map(([t, p]) => {
+    p.sort((a, b) => a - b);
+    return { t, n: p.length, lo: quantile(p, .25), mid: quantile(p, .5), hi: quantile(p, .75) };
+  });
+
+  const W = box.clientWidth, H = 260, L = 78, R = 14, T = 12, B = 26;
+  const t0 = pts[0].t, t1 = pts.at(-1).t;
+  const max = Math.max(...pts.map(p => p.hi)) || 1;
+  const mag = 10 ** Math.floor(Math.log10(max / 4));
+  const tick = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s * 4 >= max) || 10 * mag;
+  const top = Math.ceil(max / tick) * tick;
+  const x = t => t1 === t0 ? (L + W - R) / 2 : L + (t - t0) / (t1 - t0) * (W - L - R);
+  const y = v => H - B - v / top * (H - T - B);
+
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", tabindex: 0, "aria-label": `${unit} 가격 추이. 아래 표에서 같은 거래를 볼 수 있습니다.` });
+  for (let v = 0; v <= top; v += tick) {
+    svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v ? "var(--grid)" : "var(--axis)" }, s);
+    svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, s, money(v));
+  }
+  const label = t => step === 3600 ? kst(t, true).slice(5) : kst(t).slice(span > 300 * DAY ? 0 : 5);
+  const ticks = t1 === t0 ? 1 : Math.min(pts.length, Math.max(2, Math.floor((W - L - R) / 130)));
+  for (let i = 0; i < ticks; i++) {
+    const p = pts[ticks === 1 ? 0 : Math.round(i * (pts.length - 1) / (ticks - 1))];
+    svg("text", { x: x(p.t), y: H - 6, "text-anchor": ticks === 1 ? "middle" : i === 0 ? "start" : i === ticks - 1 ? "end" : "middle" }, s, label(p.t));
+  }
+  const line = (ps, k) => ps.map(p => `${x(p.t).toFixed(1)},${y(p[k]).toFixed(1)}`).join("L");
+  svg("path", { d: `M${line(pts, "hi")}L${line([...pts].reverse(), "lo")}Z`, fill: "var(--series)", "fill-opacity": .12 }, s);
+  svg("path", { d: `M${line(pts, "mid")}`, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, s);
+  const cross = svg("line", { y1: T, y2: H - B, stroke: "var(--axis)", visibility: "hidden" }, s);
+  const dot = svg("circle", { r: 5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2 }, s);
+  const tip = el("div");
+  tip.id = "tip";
+  tip.hidden = true;
+  let cur = pts.length - 1;
+  function show(i) {
+    cur = i;
+    const p = pts[i], px = x(p.t);
+    dot.setAttribute("cx", px); dot.setAttribute("cy", y(p.mid));
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px);
+    cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("b", money(p.mid)), el("div", `${money(p.lo)} ~ ${money(p.hi)}`),
+      el("div", `${label(p.t)}${step === 7 * DAY ? " 주" : ""} · ${p.n.toLocaleString()}건`, "muted"));
+    tip.hidden = false;
+    tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, px < W / 2 ? px + 12 : px - tip.offsetWidth - 12)) + "px";
+  }
+  function hide() {
+    tip.hidden = true;
+    cross.setAttribute("visibility", "hidden");
+    dot.setAttribute("cx", x(t1)); dot.setAttribute("cy", y(pts.at(-1).mid));
+    cur = pts.length - 1;
+  }
+  const move = e => {
+    const mx = e.clientX - s.getBoundingClientRect().left;
+    let best = 0;
+    pts.forEach((p, i) => { if (Math.abs(x(p.t) - mx) < Math.abs(x(pts[best].t) - mx)) best = i; });
+    show(best);
+  };
+  s.addEventListener("pointermove", move);
+  s.addEventListener("pointerdown", move);
+  s.addEventListener("pointerleave", hide);
+  s.addEventListener("focus", () => show(cur));
+  s.addEventListener("blur", hide);
+  s.addEventListener("keydown", e => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (d) { e.preventDefault(); show(Math.max(0, Math.min(pts.length - 1, cur + d))); }
+  });
+  box.replaceChildren(s, tip);
+  hide();
+}
+
+async function start() {
+  const res = await fetch("data.json", { cache: "no-cache" });
+  if (!res.ok) throw new Error(res.status);
+  data = await res.json();
+  $("updated").textContent = `마지막 업데이트 ${kst(data.updated, true)}`;
+  form.type.append(...[...data.types].sort().map(t => new Option(t.replace(" 에코스톤", ""), t)));
+  $("awakes").append(...data.awakes.filter(Boolean).sort().map(a => new Option(a)));
+  for (const [k, v] of new URLSearchParams(location.search)) {
+    const field = form.elements[k];
+    if (field?.type === "checkbox") field.checked = true;
+    else if (field) field.value = v;
+  }
+  let timer;
+  form.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(apply, 150); });
+  form.addEventListener("submit", e => e.preventDefault());
+  $("more").onclick = () => { shown += PAGE; drawTable(); };
+  let width = innerWidth;
+  addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; drawChart(); } });
+  apply();
+}
+start().catch(e => { $("updated").textContent = `데이터를 불러오지 못했습니다 (${e.message})`; });
+</script>
+</body>
+</html>
