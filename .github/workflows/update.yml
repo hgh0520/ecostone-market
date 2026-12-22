@@ -3,7 +3,7 @@ name: Update
 on:
   schedule:
     # 15분마다. 정각은 GitHub 부하로 지연이 잦아 피한다.
-    - cron: '11,26,41,56 * * * *'
+    - cron: '13,28,43,58 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
