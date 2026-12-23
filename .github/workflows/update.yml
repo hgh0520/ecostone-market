@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,5 +55,19 @@ jobs:
 
       - uses: actions/upload-pages-artifact@v3
 
+      # 업로드 직후에는 GitHub 목록에 파일이 아직 안 보여 배포가 실패할 때가 있다.
+      - name: Wait for artifact
+        run: sleep 10
+
       - uses: actions/deploy-pages@v4
         id: deploy
+        continue-on-error: true
+
+      - name: Wait before retry
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+
+      - name: Retry deploy
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        id: retry
